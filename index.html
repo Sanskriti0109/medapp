@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invoice Manager</title>
+<style>
+  :root{--blue:#2f6fd6;--orange:#ee8a2f;--line:#e3e8ef;--ink:#1f2937}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font:15px "Segoe UI",Arial,sans-serif;margin:0;background:#f4f6fa;color:var(--ink)}
+  header{background:#fff;border-bottom:4px solid var(--orange);padding:10px max(16px,calc(50% - 480px));
+         display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  header img{height:68px}
+  header address{font-style:normal;text-align:right;font-size:13px;line-height:1.6}
+  header address b{color:var(--blue);font-size:16px}
+  header a,nav a{color:var(--blue)}
+  main{max-width:992px;margin:auto;padding:16px}
+  nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+  nav a{margin-left:auto}
+  input,select,button{font:inherit;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff}
+  input:focus,select:focus,button:focus-visible{outline:2px solid var(--blue)}
+  button{cursor:pointer}
+  button.primary,nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  td button{padding:4px 10px;font-size:13px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  form.card,.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px}
+  .stats .card{margin:0;border-left:4px solid var(--blue)}
+  .stats b{display:block;font-size:24px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;background:#fff}
+  th,td{border:1px solid var(--line);padding:8px;text-align:center}
+  th{background:#eef3fb}
+  .scroll{overflow-x:auto}
+  #report{background:#fff;padding:20px;border:1px solid var(--line);border-radius:12px}
+  #report th{background:#efe5d6}
+  #report th,#report td{border-color:#d8cdbb;padding:6px}
+  #report .logo{display:block;height:80px;margin:0 auto 8px}
+  #report .store td{background:#faf6ef;font-weight:bold;text-align:left}
+  #report .sub td{font-weight:bold;text-align:right}
+  .band{background:#bd8057;color:#fff;text-align:center;padding:2px}
+  .band h1{margin:12px 0 4px} .band h3{margin:4px 0 12px}
+  .total{text-align:right;font-weight:bold;font-size:20px;padding:8px}
+  .for{background:#dcb191;color:#fff;text-align:center;padding:14px;font-size:22px;break-inside:avoid}
+  .for small{display:block;font-size:13px;color:#2b3028;margin-top:6px}
+  tr,tbody,.total{break-inside:avoid}
+  @page{size:A4;margin:12mm}
+  @media print{.noprint{display:none!important} body{background:#fff} main{padding:0;max-width:none}
+               #report{border:0;padding:0 1px} #report th,#report td{padding:3px 6px}
+               #report .logo{height:64px} #report table{font-size:13px} .for{padding:10px}}
+</style>
+</head>
+<body>
+<header class="noprint">
+  <img src="/logo.png" alt="Imolife - Life is positive">
+  <address><b>Subodh C. Saxena</b><br>Regional Manager<br>
+    <a href="tel:+919412066606">+91 94120 66606</a><br>
+    <a href="mailto:imolifepharmaceuticals@gmail.com">imolifepharmaceuticals@gmail.com</a></address>
+</header>
+<main>
+<nav class="noprint">
+  <button data-tab="bills">Invoices</button>
+  <button data-tab="stores">Stores</button>
+  <button data-tab="reports">Reports</button>
+  <a href="/backup">Download backup</a>
+</nav>
+
+<section id="bills" class="noprint">
+  <div class="stats" id="stats"></div>
+  <form id="billForm" class="card">
+    <select name="store_id" required></select>
+    <input name="bill_no" placeholder="Bill no." required>
+    <input name="date" type="date" required>
+    <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+    <input name="notes" placeholder="Notes">
+    <label><input name="paid" type="checkbox"> Paid</label>
+    <button class="primary">Save invoice</button> <button type="reset">Clear</button>
+  </form>
+  <input id="search" placeholder="Search bill no. or store">
+  <div class="scroll" id="billList"></div>
+</section>
+
+<section id="stores" class="noprint">
+  <form id="storeForm" class="card">
+    <input name="name" placeholder="Store name" required>
+    <input name="phone" placeholder="Phone">
+    <input name="address" placeholder="Address">
+    <button class="primary">Save store</button> <button type="reset">Clear</button>
+  </form>
+  <div class="scroll" id="storeList"></div>
+</section>
+
+<section id="reports">
+  <div class="noprint card filters">
+    <select id="rStore"></select>
+    Month <input id="month" type="month">
+    From <input id="from" type="date"> To <input id="to" type="date">
+    <button id="print" class="primary">Print / Save as PDF</button>
+    <button id="csv">Export to Excel (CSV)</button>
+  </div>
+  <div id="report"></div>
+</section>
+</main>
+
+<script>
+const COMPANY = "IMOLIFE PHARMACEUTICALS PVT LTD";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const money = n => n.toLocaleString("en-IN", {maximumFractionDigits: 2});
+const total = rows => rows.reduce((t, r) => t + r.paise, 0) / 100;
+const dmy = d => d.split("-").reverse().join("/");
+const today = new Date().toLocaleDateString("en-CA");   // local YYYY-MM-DD
+let stores = [], bills = [], editing = {billForm: null, storeForm: null};
+
+async function api(url, method = "GET", body) {
+  const res = await fetch(url, {method, headers: {"Content-Type": "application/json"},
+                                body: body && JSON.stringify(body)});
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = typeof data?.detail === "string" ? data.detail : "Please check the values entered.";
+    alert(msg); throw new Error(msg);
+  }
+  return data;
+}
+
+const table = (head, rows) => `<table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${
+  rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+const actions = (kind, id) =>
+  `<button data-edit="${kind}" data-id="${id}">Edit</button>
+   <button data-del="${kind}" data-id="${id}">Delete</button>`;
+
+async function load() {
+  [stores, bills] = await Promise.all([api("/stores"), api("/invoices")]);
+  const options = stores.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  const first = o => `<option value="${o[0]}">${o[1]}</option>`;
+  for (const [sel, extra] of [[$("#billForm select"), [["", "Select store"]]],
+       [$("#rStore"), [["", "All stores - every bill"], ["totals", "All stores - totals only"]]]]) {
+    const keep = sel.value;
+    sel.innerHTML = extra.map(first).join("") + options;
+    sel.value = keep;
+  }
+  $("#storeList").innerHTML = table(["Store", "Phone", "Address", ""],
+    stores.map(s => [esc(s.name), esc(s.phone), esc(s.address), actions("stores", s.id)]));
+  const month = bills.filter(b => b.date.startsWith(today.slice(0, 7)));
+  $("#stats").innerHTML = [["Today's sales", bills.filter(b => b.date === today)],
+    ["This month's sales", month], ["Pending payments", bills.filter(b => !b.paid)]]
+    .map(([label, rows]) => `<div class="card">${label}<b>Rs. ${money(total(rows))}</b>${rows.length} bills</div>`).join("");
+  showBills(); showReport();
+}
+
+function showBills() {
+  const q = $("#search").value.toLowerCase();
+  $("#billList").innerHTML = table(["Bill No.", "Date", "Store", "Amount", "Status", ""],
+    bills.filter(b => `${b.bill_no} ${b.store}`.toLowerCase().includes(q)).reverse()
+      .map(b => [esc(b.bill_no), dmy(b.date), esc(b.store), money(b.amount),
+                 b.paid ? "Paid" : "Pending", actions("invoices", b.id)]));
+}
+
+function reportData() {
+  const pick = $("#rStore").value, id = Number(pick), from = $("#from").value, to = $("#to").value;
+  const rows = bills.filter(b => b.date >= from && b.date <= to && (!id || b.store_id === id));
+  const groups = Object.entries(Object.groupBy(rows, b => b.store)).sort((a, b) => a[0].localeCompare(b[0]));
+  const line = (b, n) => [n + 1, b.bill_no, dmy(b.date), b.amount];
+  const head = ["Sno.", "Bill No.", "Date", "Amount (Rs.)"];
+  if (id) return {rows, head, title: stores.find(s => s.id === id).name, body: rows.map(line)};
+  if (pick === "totals") return {rows, title: "ALL STORES", head: ["Sno.", "Store", "Bills", "Amount (Rs.)"],
+    body: groups.map(([name, g], n) => [n + 1, name, g.length, total(g)])};
+  return {rows, groups, title: "ALL STORES SALES", head: ["Store", ...head.slice(1)],
+    body: groups.flatMap(([name, g]) => g.map(b => [name, b.bill_no, dmy(b.date), b.amount]))};
+}
+
+function period() {
+  const name = d => new Date(d).toLocaleString("en-IN", {month: "long"});
+  const [a, b] = [$("#from").value, $("#to").value];
+  if (!a || !b) return "";
+  if (a.slice(0, 7) === b.slice(0, 7)) return `${name(a)} ${a.slice(0, 4)}`;
+  const first = a.slice(0, 4) === b.slice(0, 4) ? name(a) : `${name(a)} ${a.slice(0, 4)}`;
+  return `${first} – ${name(b)} ${b.slice(0, 4)}`;
+}
+
+function showReport() {
+  const r = reportData();
+  const tr = cells => `<tr>${cells.map((c, i) => `<td>${i ? esc(c) : c + "."}</td>`).join("")}</tr>`;
+  const heading = names => `<thead><tr>${names.map(h => `<th>${h}</th>`).join("")}</tr></thead>`;
+  const content = r.groups
+    ? heading(["Sno.", "Bill No.", "Date", "Amount (Rs.)"]) + r.groups.map(([name, g]) => `<tbody>
+        <tr class="store"><td colspan="4">${esc(name)}</td></tr>
+        ${g.map((b, n) => tr([n + 1, b.bill_no, dmy(b.date), b.amount])).join("")}
+        <tr class="sub"><td colspan="3">${esc(name)} total</td><td>${money(total(g))}</td></tr></tbody>`).join("")
+    : heading(r.head) + `<tbody>${r.body.map(tr).join("")}</tbody>`;
+  $("#report").innerHTML = `<img class="logo" src="/logo.png" alt="Imolife">
+    <div class="band"><h1>SUMMARY</h1><h3>${period()}</h3></div>
+    <h2 style="text-align:center">${esc(r.title.toUpperCase())}</h2>
+    <table>${content}</table>
+    <p class="total">${$("#rStore").value > 0 ? "Total" : "Grand Total (" + r.rows.length + " bills)"}: &nbsp; Rs. ${money(total(r.rows))}</p>
+    <div class="for">For – ${COMPANY}
+      <small>Subodh C. Saxena, Regional Manager &nbsp;|&nbsp; +91 94120 66606 &nbsp;|&nbsp; imolifepharmaceuticals@gmail.com</small></div>
+    ${$("#rStore").value > 0 ? '<p style="text-align:center">Thank you for Purchase.</p>' : ""}`;
+}
+
+function show(tab) {
+  document.querySelectorAll("section").forEach(s => s.hidden = s.id !== tab);
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+}
+
+for (const [formId, url] of [["billForm", "/invoices"], ["storeForm", "/stores"]]) {
+  const form = $("#" + formId);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    if (formId === "billForm") data.paid = form.paid.checked;
+    const id = editing[formId];
+    await api(id ? `${url}/${id}` : url, id ? "PUT" : "POST", data);
+    const {store_id, date} = data;
+    form.reset();
+    if (formId === "billForm") {       // keep store and date for quick entry of the next bill
+      form.store_id.value = store_id; form.date.value = date; form.bill_no.focus();
+    }
+    await load();
+  };
+  form.onreset = () => editing[formId] = null;
+}
+
+document.onclick = async e => {
+  const {tab, edit, del, id} = e.target.dataset;
+  if (tab) show(tab);
+  if (del && confirm("Delete this record?")) {
+    await api(`/${del}/${id}`, "DELETE");
+    $("#billForm").reset(); $("#storeForm").reset();
+    await load();
+  }
+  if (edit) {
+    const formId = edit === "stores" ? "storeForm" : "billForm";
+    const row = (edit === "stores" ? stores : bills).find(x => x.id === Number(id));
+    const form = $("#" + formId);
+    editing[formId] = row.id;
+    for (const el of form.elements) if (el.name) el.value = row[el.name] ?? "";
+    if (form.paid) { form.paid.value = "on"; form.paid.checked = !!row.paid; }
+    scrollTo(0, 0);
+  }
+};
+
+$("#search").oninput = showBills;
+$("#rStore").onchange = $("#from").onchange = $("#to").onchange = showReport;
+$("#month").onchange = e => {
+  if (!e.target.value) return;
+  const [y, m] = e.target.value.split("-").map(Number);
+  $("#from").value = e.target.value + "-01";
+  $("#to").value = `${e.target.value}-${new Date(y, m, 0).getDate()}`;
+  showReport();
+};
+$("#print").onclick = () => {
+  const old = document.title;
+  document.title = `${reportData().title} ${period()}`;   // becomes the PDF file name
+  print();
+  document.title = old;
+};
+$("#csv").onclick = () => {
+  const r = reportData();
+  const cell = c => `"${String(c).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const csv = [r.head, ...r.body, ["", "", "Total", total(r.rows)]].map(x => x.map(cell).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + csv], {type: "text/csv"}));
+  a.download = `${r.title} ${period()}.csv`;
+  a.click();
+};
+
+$("#billForm").date.value = $("#to").value = today;
+$("#from").value = today.slice(0, 8) + "01";
+$("#month").value = today.slice(0, 7);
+show("bills"); load();
+</script>
+</body>
+</html>
